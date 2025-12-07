@@ -1,460 +1,282 @@
-# Architecture overview
+# Understanding MCP servers
 
-This overview of the Model Context Protocol (MCP) discusses its [scope](#scope) and [core concepts](#concepts-of-mcp), and provides an [example](#example) demonstrating each core concept.
+MCP servers are programs that expose specific capabilities to AI applications through standardized protocol interfaces.
 
-Because MCP SDKs abstract away many concerns, most developers will likely find the [data layer protocol](#data-layer-protocol) section to be the most useful. It discusses how MCP servers can provide context to an AI application.
+Common examples include file system servers for document access, database servers for data queries, GitHub servers for code management, Slack servers for team communication, and calendar servers for scheduling.
 
-For specific implementation details, please refer to the documentation for your [language-specific SDK](/docs/sdk).
+## Core Server Features
 
-## Scope
+Servers provide functionality through three building blocks:
 
-The Model Context Protocol includes the following projects:
+| Feature       | Explanation                                                                                                                                                                             | Examples                                                           | Who controls it |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | --------------- |
+| **Tools**     | Functions that your LLM can actively call, and decides when to use them based on user requests. Tools can write to databases, call external APIs, modify files, or trigger other logic. | Search flights<br />Send messages<br />Create calendar events      | Model           |
+| **Resources** | Passive data sources that provide read-only access to information for context, such as file contents, database schemas, or API documentation.                                           | Retrieve documents<br />Access knowledge bases<br />Read calendars | Application     |
+| **Prompts**   | Pre-built instruction templates that tell the model to work with specific tools and resources.                                                                                          | Plan a vacation<br />Summarize my meetings<br />Draft an email     | User            |
 
-* [MCP Specification](https://modelcontextprotocol.io/specification/latest): A specification of MCP that outlines the implementation requirements for clients and servers.
-* [MCP SDKs](/docs/sdk): SDKs for different programming languages that implement MCP.
-* **MCP Development Tools**: Tools for developing MCP servers and clients, including the [MCP Inspector](https://github.com/modelcontextprotocol/inspector)
-* [MCP Reference Server Implementations](https://github.com/modelcontextprotocol/servers): Reference implementations of MCP servers.
+We will use a hypothetical scenario to demonstrate the role of each of these features, and show how they can work together.
 
-<Note>
-  MCP focuses solely on the protocol for context exchange—it does not dictate
-  how AI applications use LLMs or manage the provided context.
-</Note>
+### Tools
 
-## Concepts of MCP
+Tools enable AI models to perform actions. Each tool defines a specific operation with typed inputs and outputs. The model requests tool execution based on context.
 
-### Participants
+#### How Tools Work
 
-MCP follows a client-server architecture where an MCP host — an AI application like [Claude Code](https://www.anthropic.com/claude-code) or [Claude Desktop](https://www.claude.ai/download) — establishes connections to one or more MCP servers. The MCP host accomplishes this by creating one MCP client for each MCP server. Each MCP client maintains a dedicated one-to-one connection with its corresponding MCP server.
+Tools are schema-defined interfaces that LLMs can invoke. MCP uses JSON Schema for validation. Each tool performs a single operation with clearly defined inputs and outputs. Tools may require user consent prior to execution, helping to ensure users maintain control over actions taken by a model.
 
-The key participants in the MCP architecture are:
+**Protocol operations:**
 
-* **MCP Host**: The AI application that coordinates and manages one or multiple MCP clients
-* **MCP Client**: A component that maintains a connection to an MCP server and obtains context from an MCP server for the MCP host to use
-* **MCP Server**: A program that provides context to MCP clients
+| Method       | Purpose                  | Returns                                |
+| ------------ | ------------------------ | -------------------------------------- |
+| `tools/list` | Discover available tools | Array of tool definitions with schemas |
+| `tools/call` | Execute a specific tool  | Tool execution result                  |
 
-**For example**: Visual Studio Code acts as an MCP host. When Visual Studio Code establishes a connection to an MCP server, such as the [Sentry MCP server](https://docs.sentry.io/product/sentry-mcp/), the Visual Studio Code runtime instantiates an MCP client object that maintains the connection to the Sentry MCP server.
-When Visual Studio Code subsequently connects to another MCP server, such as the [local filesystem server](https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem), the Visual Studio Code runtime instantiates an additional MCP client object to maintain this connection, hence maintaining a one-to-one
-relationship of MCP clients to MCP servers.
+**Example tool definition:**
 
-```mermaid  theme={null}
-graph TB
-    subgraph "MCP Host (AI Application)"
-        Client1["MCP Client 1"]
-        Client2["MCP Client 2"]
-        Client3["MCP Client 3"]
-    end
-
-    Server1["MCP Server 1<br/>(e.g., Sentry)"]
-    Server2["MCP Server 2<br/>(e.g., Filesystem)"]
-    Server3["MCP Server 3<br/>(e.g., Database)"]
-
-    Client1 ---|"One-to-one<br/>connection"| Server1
-    Client2 ---|"One-to-one<br/>connection"| Server2
-    Client3 ---|"One-to-one<br/>connection"| Server3
+```typescript  theme={null}
+{
+  name: "searchFlights",
+  description: "Search for available flights",
+  inputSchema: {
+    type: "object",
+    properties: {
+      origin: { type: "string", description: "Departure city" },
+      destination: { type: "string", description: "Arrival city" },
+      date: { type: "string", format: "date", description: "Travel date" }
+    },
+    required: ["origin", "destination", "date"]
+  }
+}
 ```
 
-Note that **MCP server** refers to the program that serves context data, regardless of
-where it runs. MCP servers can execute locally or remotely. For example, when
-Claude Desktop launches the [filesystem
-server](https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem),
-the server runs locally on the same machine because it uses the STDIO
-transport. This is commonly referred to as a "local" MCP server. The official
-[Sentry MCP server](https://docs.sentry.io/product/sentry-mcp/) runs on the
-Sentry platform, and uses the Streamable HTTP transport. This is commonly
-referred to as a "remote" MCP server.
+#### Example: Travel Booking
 
-### Layers
+Tools enable AI applications to perform actions on behalf of users. In a travel planning scenario, the AI application might use several tools to help book a vacation:
 
-MCP consists of two layers:
+**Flight Search**
 
-* **Data layer**: Defines the JSON-RPC based protocol for client-server communication, including lifecycle management, and core primitives, such as tools, resources, prompts and notifications.
-* **Transport layer**: Defines the communication mechanisms and channels that enable data exchange between clients and servers, including transport-specific connection establishment, message framing, and authorization.
+```
+searchFlights(origin: "NYC", destination: "Barcelona", date: "2024-06-15")
+```
 
-Conceptually the data layer is the inner layer, while the transport layer is the outer layer.
+Queries multiple airlines and returns structured flight options.
 
-#### Data layer
+**Calendar Blocking**
 
-The data layer implements a [JSON-RPC 2.0](https://www.jsonrpc.org/) based exchange protocol that defines the message structure and semantics.
-This layer includes:
+```
+createCalendarEvent(title: "Barcelona Trip", startDate: "2024-06-15", endDate: "2024-06-22")
+```
 
-* **Lifecycle management**: Handles connection initialization, capability negotiation, and connection termination between clients and servers
-* **Server features**: Enables servers to provide core functionality including tools for AI actions, resources for context data, and prompts for interaction templates from and to the client
-* **Client features**: Enables servers to ask the client to sample from the host LLM, elicit input from the user, and log messages to the client
-* **Utility features**: Supports additional capabilities like notifications for real-time updates and progress tracking for long-running operations
+Marks the travel dates in the user's calendar.
 
-#### Transport layer
+**Email notification**
 
-The transport layer manages communication channels and authentication between clients and servers. It handles connection establishment, message framing, and secure communication between MCP participants.
+```
+sendEmail(to: "team@work.com", subject: "Out of Office", body: "...")
+```
 
-MCP supports two transport mechanisms:
+Sends an automated out-of-office message to colleagues.
 
-* **Stdio transport**: Uses standard input/output streams for direct process communication between local processes on the same machine, providing optimal performance with no network overhead.
-* **Streamable HTTP transport**: Uses HTTP POST for client-to-server messages with optional Server-Sent Events for streaming capabilities. This transport enables remote server communication and supports standard HTTP authentication methods including bearer tokens, API keys, and custom headers. MCP recommends using OAuth to obtain authentication tokens.
+#### User Interaction Model
 
-The transport layer abstracts communication details from the protocol layer, enabling the same JSON-RPC 2.0 message format across all transport mechanisms.
+Tools are model-controlled, meaning AI models can discover and invoke them automatically. However, MCP emphasizes human oversight through several mechanisms.
 
-### Data Layer Protocol
+For trust and safety, applications can implement user control through various mechanisms, such as:
 
-A core part of MCP is defining the schema and semantics between MCP clients and MCP servers. Developers will likely find the data layer — in particular, the set of [primitives](#primitives) — to be the most interesting part of MCP. It is the part of MCP that defines the ways developers can share context from MCP servers to MCP clients.
+* Displaying available tools in the UI, enabling users to define whether a tool should be made available in specific interactions
+* Approval dialogs for individual tool executions
+* Permission settings for pre-approving certain safe operations
+* Activity logs that show all tool executions with their results
 
-MCP uses [JSON-RPC 2.0](https://www.jsonrpc.org/) as its underlying RPC protocol. Client and servers send requests to each other and respond accordingly. Notifications can be used when no response is required.
+### Resources
 
-#### Lifecycle management
+Resources provide structured access to information that the AI application can retrieve and provide to models as context.
 
-MCP is a <Tooltip tip="A subset of MCP can be made stateless using the Streamable HTTP transport">stateful protocol</Tooltip> that requires lifecycle management. The purpose of lifecycle management is to negotiate the <Tooltip tip="Features and operations that a client or server supports, such as tools, resources, or prompts">capabilities</Tooltip> that both client and server support. Detailed information can be found in the [specification](/specification/latest/basic/lifecycle), and the [example](#example) showcases the initialization sequence.
+#### How Resources Work
 
-#### Primitives
+Resources expose data from files, APIs, databases, or any other source that an AI needs to understand context. Applications can access this information directly and decide how to use it - whether that's selecting relevant portions, searching with embeddings, or passing it all to the model.
 
-MCP primitives are the most important concept within MCP. They define what clients and servers can offer each other. These primitives specify the types of contextual information that can be shared with AI applications and the range of actions that can be performed.
+Each resource has a unique URI (e.g., `file:///path/to/document.md`) and declares its MIME type for appropriate content handling.
 
-MCP defines three core primitives that *servers* can expose:
+Resources support two discovery patterns:
 
-* **Tools**: Executable functions that AI applications can invoke to perform actions (e.g., file operations, API calls, database queries)
-* **Resources**: Data sources that provide contextual information to AI applications (e.g., file contents, database records, API responses)
-* **Prompts**: Reusable templates that help structure interactions with language models (e.g., system prompts, few-shot examples)
+* **Direct Resources** - fixed URIs that point to specific data. Example: `calendar://events/2024` - returns calendar availability for 2024
+* **Resource Templates** - dynamic URIs with parameters for flexible queries. Example:
+  * `travel://activities/{city}/{category}` - returns activities by city and category
+  * `travel://activities/barcelona/museums` - returns all museums in Barcelona
 
-Each primitive type has associated methods for discovery (`*/list`), retrieval (`*/get`), and in some cases, execution (`tools/call`).
-MCP clients will use the `*/list` methods to discover available primitives. For example, a client can first list all available tools (`tools/list`) and then execute them. This design allows listings to be dynamic.
+Resource Templates include metadata such as title, description, and expected MIME type, making them discoverable and self-documenting.
 
-As a concrete example, consider an MCP server that provides context about a database. It can expose tools for querying the database, a resource that contains the schema of the database, and a prompt that includes few-shot examples for interacting with the tools.
+**Protocol operations:**
 
-For more details about server primitives see [server concepts](./server-concepts).
+| Method                     | Purpose                         | Returns                                |
+| -------------------------- | ------------------------------- | -------------------------------------- |
+| `resources/list`           | List available direct resources | Array of resource descriptors          |
+| `resources/templates/list` | Discover resource templates     | Array of resource template definitions |
+| `resources/read`           | Retrieve resource contents      | Resource data with metadata            |
+| `resources/subscribe`      | Monitor resource changes        | Subscription confirmation              |
 
-MCP also defines primitives that *clients* can expose. These primitives allow MCP server authors to build richer interactions.
+#### Example: Getting Travel Planning Context
 
-* **Sampling**: Allows servers to request language model completions from the client's AI application. This is useful when servers' authors want access to a language model, but want to stay model independent and not include a language model SDK in their MCP server. They can use the `sampling/complete` method to request a language model completion from the client's AI application.
-* **Elicitation**: Allows servers to request additional information from users. This is useful when servers' authors want to get more information from the user, or ask for confirmation of an action. They can use the `elicitation/request` method to request additional information from the user.
-* **Logging**: Enables servers to send log messages to clients for debugging and monitoring purposes.
+Continuing with the travel planning example, resources provide the AI application with access to relevant information:
 
-For more details about client primitives see [client concepts](./client-concepts).
+* **Calendar data** (`calendar://events/2024`) - Checks user availability
+* **Travel documents** (`file:///Documents/Travel/passport.pdf`) - Accesses important documents
+* **Previous itineraries** (`trips://history/barcelona-2023`) - References past trips and preferences
 
-Besides server and client primitives, the protocol offers cross-cutting utility primitives that augment how requests are executed:
+The AI application retrieves these resources and decides how to process them, whether selecting a subset of data using embeddings or keyword search, or passing raw data directly to the model.
 
-* **Tasks (Experimental)**: Durable execution wrappers that enable deferred result retrieval and status tracking for MCP requests (e.g., expensive computations, workflow automation, batch processing, multi-step operations)
+In this case, it provides calendar data, weather information, and travel preferences to the model, enabling it to check availability, look up weather patterns, and reference past travel preferences.
 
-#### Notifications
+**Resource Template Examples:**
 
-The protocol supports real-time notifications to enable dynamic updates between servers and clients. For example, when a server's available tools change—such as when new functionality becomes available or existing tools are modified—the server can send tool update notifications to inform connected clients about these changes. Notifications are sent as JSON-RPC 2.0 notification messages (without expecting a response) and enable MCP servers to provide real-time updates to connected clients.
+```json  theme={null}
+{
+  "uriTemplate": "weather://forecast/{city}/{date}",
+  "name": "weather-forecast",
+  "title": "Weather Forecast",
+  "description": "Get weather forecast for any city and date",
+  "mimeType": "application/json"
+}
 
-## Example
+{
+  "uriTemplate": "travel://flights/{origin}/{destination}",
+  "name": "flight-search",
+  "title": "Flight Search",
+  "description": "Search available flights between cities",
+  "mimeType": "application/json"
+}
+```
 
-### Data Layer
+These templates enable flexible queries. For weather data, users can access forecasts for any city/date combination. For flights, they can search routes between any two airports. When a user has input "NYC" as the `origin` airport and begins to input "Bar" as the `destination` airport, the system can suggest "Barcelona (BCN)" or "Barbados (BGI)".
 
-This section provides a step-by-step walkthrough of an MCP client-server interaction, focusing on the data layer protocol. We'll demonstrate the lifecycle sequence, tool operations, and notifications using JSON-RPC 2.0 messages.
+#### Parameter Completion
 
-<Steps>
-  <Step title="Initialization (Lifecycle Management)">
-    MCP begins with lifecycle management through a capability negotiation handshake. As described in the [lifecycle management](#lifecycle-management) section, the client sends an `initialize` request to establish the connection and negotiate supported features.
+Dynamic resources support parameter completion. For example:
 
-    <CodeGroup>
-      ```json Initialize Request theme={null}
-      {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": {
-          "protocolVersion": "2025-06-18",
-          "capabilities": {
-            "elicitation": {}
-          },
-          "clientInfo": {
-            "name": "example-client",
-            "version": "1.0.0"
-          }
-        }
-      }
-      ```
-
-      ```json Initialize Response theme={null}
-      {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "result": {
-          "protocolVersion": "2025-06-18",
-          "capabilities": {
-            "tools": {
-              "listChanged": true
-            },
-            "resources": {}
-          },
-          "serverInfo": {
-            "name": "example-server",
-            "version": "1.0.0"
-          }
-        }
-      }
-      ```
-    </CodeGroup>
-
-    #### Understanding the Initialization Exchange
-
-    The initialization process is a key part of MCP's lifecycle management and serves several critical purposes:
-
-    1. **Protocol Version Negotiation**: The `protocolVersion` field (e.g., "2025-06-18") ensures both client and server are using compatible protocol versions. This prevents communication errors that could occur when different versions attempt to interact. If a mutually compatible version is not negotiated, the connection should be terminated.
-
-    2. **Capability Discovery**: The `capabilities` object allows each party to declare what features they support, including which [primitives](#primitives) they can handle (tools, resources, prompts) and whether they support features like [notifications](#notifications). This enables efficient communication by avoiding unsupported operations.
-
-    3. **Identity Exchange**: The `clientInfo` and `serverInfo` objects provide identification and versioning information for debugging and compatibility purposes.
-
-    In this example, the capability negotiation demonstrates how MCP primitives are declared:
-
-    **Client Capabilities**:
-
-    * `"elicitation": {}` - The client declares it can work with user interaction requests (can receive `elicitation/create` method calls)
-
-    **Server Capabilities**:
-
-    * `"tools": {"listChanged": true}` - The server supports the tools primitive AND can send `tools/list_changed` notifications when its tool list changes
-    * `"resources": {}` - The server also supports the resources primitive (can handle `resources/list` and `resources/read` methods)
-
-    After successful initialization, the client sends a notification to indicate it's ready:
-
-    ```json Notification theme={null}
-    {
-      "jsonrpc": "2.0",
-      "method": "notifications/initialized"
-    }
-    ```
-
-    #### How This Works in AI Applications
-
-    During initialization, the AI application's MCP client manager establishes connections to configured servers and stores their capabilities for later use. The application uses this information to determine which servers can provide specific types of functionality (tools, resources, prompts) and whether they support real-time updates.
-
-    ```python Pseudo-code for AI application initialization theme={null}
-    # Pseudo Code
-    async with stdio_client(server_config) as (read, write):
-        async with ClientSession(read, write) as session:
-            init_response = await session.initialize()
-            if init_response.capabilities.tools:
-                app.register_mcp_server(session, supports_tools=True)
-            app.set_server_ready(session)
-    ```
-  </Step>
-
-  <Step title="Tool Discovery (Primitives)">
-    Now that the connection is established, the client can discover available tools by sending a `tools/list` request. This request is fundamental to MCP's tool discovery mechanism — it allows clients to understand what tools are available on the server before attempting to use them.
-
-    <CodeGroup>
-      ```json Tools List Request theme={null}
-      {
-        "jsonrpc": "2.0",
-        "id": 2,
-        "method": "tools/list"
-      }
-      ```
-
-      ```json Tools List Response theme={null}
-      {
-        "jsonrpc": "2.0",
-        "id": 2,
-        "result": {
-          "tools": [
-            {
-              "name": "calculator_arithmetic",
-              "title": "Calculator",
-              "description": "Perform mathematical calculations including basic arithmetic, trigonometric functions, and algebraic operations",
-              "inputSchema": {
-                "type": "object",
-                "properties": {
-                  "expression": {
-                    "type": "string",
-                    "description": "Mathematical expression to evaluate (e.g., '2 + 3 * 4', 'sin(30)', 'sqrt(16)')"
-                  }
-                },
-                "required": ["expression"]
-              }
-            },
-            {
-              "name": "weather_current",
-              "title": "Weather Information",
-              "description": "Get current weather information for any location worldwide",
-              "inputSchema": {
-                "type": "object",
-                "properties": {
-                  "location": {
-                    "type": "string",
-                    "description": "City name, address, or coordinates (latitude,longitude)"
-                  },
-                  "units": {
-                    "type": "string",
-                    "enum": ["metric", "imperial", "kelvin"],
-                    "description": "Temperature units to use in response",
-                    "default": "metric"
-                  }
-                },
-                "required": ["location"]
-              }
-            }
-          ]
-        }
-      }
-      ```
-    </CodeGroup>
-
-    #### Understanding the Tool Discovery Request
-
-    The `tools/list` request is simple, containing no parameters.
-
-    #### Understanding the Tool Discovery Response
-
-    The response contains a `tools` array that provides comprehensive metadata about each available tool. This array-based structure allows servers to expose multiple tools simultaneously while maintaining clear boundaries between different functionalities.
-
-    Each tool object in the response includes several key fields:
-
-    * **`name`**: A unique identifier for the tool within the server's namespace. This serves as the primary key for tool execution and should follow a clear naming pattern (e.g., `calculator_arithmetic` rather than just `calculate`)
-    * **`title`**: A human-readable display name for the tool that clients can show to users
-    * **`description`**: Detailed explanation of what the tool does and when to use it
-    * **`inputSchema`**: A JSON Schema that defines the expected input parameters, enabling type validation and providing clear documentation about required and optional parameters
-
-    #### How This Works in AI Applications
-
-    The AI application fetches available tools from all connected MCP servers and combines them into a unified tool registry that the language model can access. This allows the LLM to understand what actions it can perform and automatically generates the appropriate tool calls during conversations.
-
-    ```python Pseudo-code for AI application tool discovery theme={null}
-    # Pseudo-code using MCP Python SDK patterns
-    available_tools = []
-    for session in app.mcp_server_sessions():
-        tools_response = await session.list_tools()
-        available_tools.extend(tools_response.tools)
-    conversation.register_available_tools(available_tools)
-    ```
-  </Step>
-
-  <Step title="Tool Execution (Primitives)">
-    The client can now execute a tool using the `tools/call` method. This demonstrates how MCP primitives are used in practice: after discovering available tools, the client can invoke them with appropriate arguments.
-
-    #### Understanding the Tool Execution Request
-
-    The `tools/call` request follows a structured format that ensures type safety and clear communication between client and server. Note that we're using the proper tool name from the discovery response (`weather_current`) rather than a simplified name:
-
-    <CodeGroup>
-      ```json Tool Call Request theme={null}
-      {
-        "jsonrpc": "2.0",
-        "id": 3,
-        "method": "tools/call",
-        "params": {
-          "name": "weather_current",
-          "arguments": {
-            "location": "San Francisco",
-            "units": "imperial"
-          }
-        }
-      }
-      ```
-
-      ```json Tool Call Response theme={null}
-      {
-        "jsonrpc": "2.0",
-        "id": 3,
-        "result": {
-          "content": [
-            {
-              "type": "text",
-              "text": "Current weather in San Francisco: 68°F, partly cloudy with light winds from the west at 8 mph. Humidity: 65%"
-            }
-          ]
-        }
-      }
-      ```
-    </CodeGroup>
-
-    #### Key Elements of Tool Execution
-
-    The request structure includes several important components:
-
-    1. **`name`**: Must match exactly the tool name from the discovery response (`weather_current`). This ensures the server can correctly identify which tool to execute.
-
-    2. **`arguments`**: Contains the input parameters as defined by the tool's `inputSchema`. In this example:
-       * `location`: "San Francisco" (required parameter)
-       * `units`: "imperial" (optional parameter, defaults to "metric" if not specified)
-
-    3. **JSON-RPC Structure**: Uses standard JSON-RPC 2.0 format with unique `id` for request-response correlation.
-
-    #### Understanding the Tool Execution Response
-
-    The response demonstrates MCP's flexible content system:
-
-    1. **`content` Array**: Tool responses return an array of content objects, allowing for rich, multi-format responses (text, images, resources, etc.)
-
-    2. **Content Types**: Each content object has a `type` field. In this example, `"type": "text"` indicates plain text content, but MCP supports various content types for different use cases.
-
-    3. **Structured Output**: The response provides actionable information that the AI application can use as context for language model interactions.
-
-    This execution pattern allows AI applications to dynamically invoke server functionality and receive structured responses that can be integrated into conversations with language models.
-
-    #### How This Works in AI Applications
-
-    When the language model decides to use a tool during a conversation, the AI application intercepts the tool call, routes it to the appropriate MCP server, executes it, and returns the results back to the LLM as part of the conversation flow. This enables the LLM to access real-time data and perform actions in the external world.
-
-    ```python  theme={null}
-    # Pseudo-code for AI application tool execution
-    async def handle_tool_call(conversation, tool_name, arguments):
-        session = app.find_mcp_session_for_tool(tool_name)
-        result = await session.call_tool(tool_name, arguments)
-        conversation.add_tool_result(result.content)
-    ```
-  </Step>
-
-  <Step title="Real-time Updates (Notifications)">
-    MCP supports real-time notifications that enable servers to inform clients about changes without being explicitly requested. This demonstrates the notification system, a key feature that keeps MCP connections synchronized and responsive.
-
-    #### Understanding Tool List Change Notifications
-
-    When the server's available tools change—such as when new functionality becomes available, existing tools are modified, or tools become temporarily unavailable—the server can proactively notify connected clients:
-
-    ```json Request theme={null}
-    {
-      "jsonrpc": "2.0",
-      "method": "notifications/tools/list_changed"
-    }
-    ```
-
-    #### Key Features of MCP Notifications
-
-    1. **No Response Required**: Notice there's no `id` field in the notification. This follows JSON-RPC 2.0 notification semantics where no response is expected or sent.
-
-    2. **Capability-Based**: This notification is only sent by servers that declared `"listChanged": true` in their tools capability during initialization (as shown in Step 1).
-
-    3. **Event-Driven**: The server decides when to send notifications based on internal state changes, making MCP connections dynamic and responsive.
-
-    #### Client Response to Notifications
-
-    Upon receiving this notification, the client typically reacts by requesting the updated tool list. This creates a refresh cycle that keeps the client's understanding of available tools current:
-
-    ```json Request theme={null}
-    {
-      "jsonrpc": "2.0",
-      "id": 4,
-      "method": "tools/list"
-    }
-    ```
-
-    #### Why Notifications Matter
-
-    This notification system is crucial for several reasons:
-
-    1. **Dynamic Environments**: Tools may come and go based on server state, external dependencies, or user permissions
-    2. **Efficiency**: Clients don't need to poll for changes; they're notified when updates occur
-    3. **Consistency**: Ensures clients always have accurate information about available server capabilities
-    4. **Real-time Collaboration**: Enables responsive AI applications that can adapt to changing contexts
-
-    This notification pattern extends beyond tools to other MCP primitives, enabling comprehensive real-time synchronization between clients and servers.
-
-    #### How This Works in AI Applications
-
-    When the AI application receives a notification about changed tools, it immediately refreshes its tool registry and updates the LLM's available capabilities. This ensures that ongoing conversations always have access to the most current set of tools, and the LLM can dynamically adapt to new functionality as it becomes available.
-
-    ```python  theme={null}
-    # Pseudo-code for AI application notification handling
-    async def handle_tools_changed_notification(session):
-        tools_response = await session.list_tools()
-        app.update_available_tools(session, tools_response.tools)
-        if app.conversation.is_active():
-            app.conversation.notify_llm_of_new_capabilities()
-    ```
-  </Step>
-</Steps>
+* Typing "Par" as input for `weather://forecast/{city}` might suggest "Paris" or "Park City"
+* Typing "JFK" for `flights://search/{airport}` might suggest "JFK - John F. Kennedy International"
+
+The system helps discover valid values without requiring exact format knowledge.
+
+#### User Interaction Model
+
+Resources are application-driven, giving them flexibility in how they retrieve, process, and present available context. Common interaction patterns include:
+
+* Tree or list views for browsing resources in familiar folder-like structures
+* Search and filter interfaces for finding specific resources
+* Automatic context inclusion or smart suggestions based on heuristics or AI selection
+* Manual or bulk selection interfaces for including single or multiple resources
+
+Applications are free to implement resource discovery through any interface pattern that suits their needs. The protocol doesn't mandate specific UI patterns, allowing for resource pickers with preview capabilities, smart suggestions based on current conversation context, bulk selection for including multiple resources, or integration with existing file browsers and data explorers.
+
+### Prompts
+
+Prompts provide reusable templates. They allow MCP server authors to provide parameterized prompts for a domain, or showcase how to best use the MCP server.
+
+#### How Prompts Work
+
+Prompts are structured templates that define expected inputs and interaction patterns. They are user-controlled, requiring explicit invocation rather than automatic triggering. Prompts can be context-aware, referencing available resources and tools to create comprehensive workflows. Similar to resources, prompts support parameter completion to help users discover valid argument values.
+
+**Protocol operations:**
+
+| Method         | Purpose                    | Returns                               |
+| -------------- | -------------------------- | ------------------------------------- |
+| `prompts/list` | Discover available prompts | Array of prompt descriptors           |
+| `prompts/get`  | Retrieve prompt details    | Full prompt definition with arguments |
+
+#### Example: Streamlined Workflows
+
+Prompts provide structured templates for common tasks. In the travel planning context:
+
+**"Plan a vacation" prompt:**
+
+```json  theme={null}
+{
+  "name": "plan-vacation",
+  "title": "Plan a vacation",
+  "description": "Guide through vacation planning process",
+  "arguments": [
+    { "name": "destination", "type": "string", "required": true },
+    { "name": "duration", "type": "number", "description": "days" },
+    { "name": "budget", "type": "number", "required": false },
+    { "name": "interests", "type": "array", "items": { "type": "string" } }
+  ]
+}
+```
+
+Rather than unstructured natural language input, the prompt system enables:
+
+1. Selection of the "Plan a vacation" template
+2. Structured input: Barcelona, 7 days, \$3000, \["beaches", "architecture", "food"]
+3. Consistent workflow execution based on the template
+
+#### User Interaction Model
+
+Prompts are user-controlled, requiring explicit invocation. The protocol gives implementers freedom to design interfaces that feel natural within their application. Key principles include:
+
+* Easy discovery of available prompts
+* Clear descriptions of what each prompt does
+* Natural argument input with validation
+* Transparent display of the prompt's underlying template
+
+Applications typically expose prompts through various UI patterns such as:
+
+* Slash commands (typing "/" to see available prompts like /plan-vacation)
+* Command palettes for searchable access
+* Dedicated UI buttons for frequently used prompts
+* Context menus that suggest relevant prompts
+
+## Bringing Servers Together
+
+The real power of MCP emerges when multiple servers work together, combining their specialized capabilities through a unified interface.
+
+### Example: Multi-Server Travel Planning
+
+Consider a personalized AI travel planner application, with three connected servers:
+
+* **Travel Server** - Handles flights, hotels, and itineraries
+* **Weather Server** - Provides climate data and forecasts
+* **Calendar/Email Server** - Manages schedules and communications
+
+#### The Complete Flow
+
+1. **User invokes a prompt with parameters:**
+
+   ```json  theme={null}
+   {
+     "prompt": "plan-vacation",
+     "arguments": {
+       "destination": "Barcelona",
+       "departure_date": "2024-06-15",
+       "return_date": "2024-06-22",
+       "budget": 3000,
+       "travelers": 2
+     }
+   }
+   ```
+
+2. **User selects resources to include:**
+   * `calendar://my-calendar/June-2024` (from Calendar Server)
+   * `travel://preferences/europe` (from Travel Server)
+   * `travel://past-trips/Spain-2023` (from Travel Server)
+
+3. **AI processes the request using tools:**
+
+   The AI first reads all selected resources to gather context - identifying available dates from the calendar, learning preferred airlines and hotel types from travel preferences, and discovering previously enjoyed locations from past trips.
+
+   Using this context, the AI then executes a series of Tools:
+
+   * `searchFlights()` - Queries airlines for NYC to Barcelona flights
+   * `checkWeather()` - Retrieves climate forecasts for travel dates
+
+   The AI then uses this information to create the booking and following steps, requesting approval from the user where necessary:
+
+   * `bookHotel()` - Finds hotels within the specified budget
+   * `createCalendarEvent()` - Adds the trip to the user's calendar
+   * `sendEmail()` - Sends confirmation with trip details
+
+**The result:** Through multiple MCP servers, the user researched and booked a Barcelona trip tailored to their schedule. The "Plan a Vacation" prompt guided the AI to combine Resources (calendar availability and travel history) with Tools (searching flights, booking hotels, updating calendars) across different servers—gathering context and executing the booking. A task that could've taken hours was completed in minutes using MCP.
 
 
 ---
