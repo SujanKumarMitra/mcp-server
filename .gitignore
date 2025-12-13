@@ -1,0 +1,31 @@
+# Gradle files
+.gradle/
+
+
+# Build outputs
+build/
+
+# IDE files
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.project
+.classpath
+.factorypath
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Java
+*.class
+hs_err_pid*
+
+# Logs
+*.log
+
+# Environment variables
+.env
