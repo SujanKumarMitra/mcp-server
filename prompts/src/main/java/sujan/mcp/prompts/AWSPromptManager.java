@@ -1,0 +1,203 @@
+package sujan.mcp.prompts;
+
+import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
+import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.GetItemResponse;
+import software.amazon.awssdk.services.dynamodb.model.ScanRequest;
+import software.amazon.awssdk.services.dynamodb.model.ScanResponse;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3Uri;
+import software.amazon.awssdk.services.s3.S3Utilities;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import sujan.mcp.core.BackendException;
+import sujan.mcp.core.BadDataException;
+import sujan.mcp.core.Role;
+import sujan.mcp.core.constants.PromptConstants;
+import sujan.mcp.core.pagination.BadTokenException;
+import sujan.mcp.core.pagination.PageToken;
+import sujan.mcp.core.pagination.PageTokenCodec;
+import sujan.mcp.core.prompt.GetPromptRequest;
+import sujan.mcp.core.prompt.GetPromptResponse;
+import sujan.mcp.core.prompt.ListPromptsRequest;
+import sujan.mcp.core.prompt.ListPromptsResponse;
+import sujan.mcp.core.prompt.MissingPromptArgumentException;
+import sujan.mcp.core.prompt.Prompt;
+import sujan.mcp.core.prompt.PromptArgument;
+import sujan.mcp.core.prompt.PromptContentBlock;
+import sujan.mcp.core.prompt.PromptManager;
+import sujan.mcp.core.prompt.PromptMessage;
+import sujan.mcp.core.prompt.PromptNotFoundException;
+import sujan.mcp.prompts.constants.PromptsConstants;
+
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+public class AWSPromptManager implements PromptManager {
+    private final DynamoDbClient dynamoDb;
+    private final S3Client s3Client;
+    private final String tableName;
+    private final String bucketName;
+    private final PageTokenCodec tokenCodec;
+
+    public AWSPromptManager(DynamoDbClient dynamoDb, S3Client s3Client, PageTokenCodec tokenCodec, String tableName, String bucketName) {
+        this.dynamoDb = dynamoDb;
+        this.s3Client = s3Client;
+        this.tableName = tableName;
+        this.bucketName = bucketName;
+        this.tokenCodec = tokenCodec;
+    }
+
+    @Override
+    public ListPromptsResponse listPrompts(ListPromptsRequest request) {
+        ScanRequest.Builder scanBuilder = ScanRequest.builder().tableName(tableName);
+        
+        if (request.getCursor() != null) {
+            String exclusiveStartKey = decodeToken(request.getCursor());
+            scanBuilder.exclusiveStartKey(Map.of(PromptsConstants.DDB_ATTR_NAME, AttributeValue.builder().s(exclusiveStartKey).build()));
+        }
+
+        ScanResponse response = dynamoDb.scan(scanBuilder.build());
+        
+        List<Prompt> prompts = new ArrayList<>();
+        for (Map<String, AttributeValue> item : response.items()) {
+            prompts.add(PromptMapper.fromDynamoDbItem(item));
+        }
+
+        ListPromptsResponse result = new ListPromptsResponse(prompts);
+        
+        if (response.lastEvaluatedKey() != null && !response.lastEvaluatedKey().isEmpty()) {
+            String lastEvaluatedKey = response.lastEvaluatedKey().get(PromptsConstants.DDB_ATTR_NAME).s();
+            result.setNextCursor(encodeToken(lastEvaluatedKey));
+        }
+        
+        return result;
+    }
+    
+    private String decodeToken(String cursor) {
+        PageToken pageToken = tokenCodec.decode(cursor);
+        String exclusiveStartKey = pageToken.getData(PromptsConstants.TOKEN_DATA_LAST);
+        if (exclusiveStartKey == null || exclusiveStartKey.isEmpty()) {
+            throw new BadTokenException("Missing required 'last' attribute in pagination token");
+        }
+        return exclusiveStartKey;
+    }
+    
+    @Override
+    public GetPromptResponse getPrompt(GetPromptRequest request) {
+        GetItemRequest getItemRequest = GetItemRequest.builder()
+                .tableName(tableName)
+                .key(Map.of(PromptsConstants.DDB_ATTR_NAME, AttributeValue.builder().s(request.getName()).build()))
+                .build();
+
+        GetItemResponse dynamoDbResponse = dynamoDb.getItem(getItemRequest);
+        
+        if (!dynamoDbResponse.hasItem()) {
+            throw new PromptNotFoundException(request.getName());
+        }
+
+        Map<String, AttributeValue> item = dynamoDbResponse.item();
+        Prompt prompt = PromptMapper.fromDynamoDbItem(item);
+        
+        // Validate required arguments
+        validateArguments(prompt, request.getArguments());
+        
+        // Extract messages array from DynamoDB
+        List<PromptMessage> messages = new ArrayList<>();
+        AttributeValue messagesAttr = item.get(PromptsConstants.DDB_ATTR_MESSAGES);
+        if (messagesAttr != null && messagesAttr.l() != null) {
+            for (AttributeValue messageAttr : messagesAttr.l()) {
+                Map<String, AttributeValue> msgMap = messageAttr.m();
+                
+                AttributeValue roleAttr = msgMap.get(PromptsConstants.MESSAGE_FIELD_ROLE);
+                if (roleAttr == null || roleAttr.s() == null || roleAttr.s().isEmpty()) {
+                    throw new BadDataException("Missing required field 'role' in message");
+                }
+                String role = roleAttr.s();
+                
+                AttributeValue contentTypeAttr = msgMap.get(PromptsConstants.MESSAGE_FIELD_CONTENT_TYPE);
+                if (contentTypeAttr == null || contentTypeAttr.s() == null || contentTypeAttr.s().isEmpty()) {
+                    throw new BadDataException("Missing required field 'contentType' in message");
+                }
+                String contentType = contentTypeAttr.s();
+                
+                AttributeValue s3URIAttr = msgMap.get(PromptsConstants.MESSAGE_FIELD_S3_URI);
+                if (s3URIAttr == null || s3URIAttr.s() == null || s3URIAttr.s().isEmpty()) {
+                    throw new BadDataException("Missing required field 's3URI' in message");
+                }
+                String s3URI = s3URIAttr.s();
+                
+                String mimeType = msgMap.containsKey(PromptConstants.PROMPT_CONTENT_FIELD_MIME_TYPE) ? 
+                    msgMap.get(PromptConstants.PROMPT_CONTENT_FIELD_MIME_TYPE).s() : null;
+                
+                byte[] content = getS3ContentFromUri(s3URI);
+                PromptContentBlock contentBlock = PromptFormatter.createContentBlock(
+                    contentType, content, mimeType, request.getArguments()
+                );
+                
+                Role roleEnum;
+                try {
+                    roleEnum = Role.valueOf(role.toUpperCase());
+                } catch (IllegalArgumentException e) {
+                    throw new BadDataException("Invalid role value: " + role);
+                }
+                messages.add(new PromptMessage(roleEnum, contentBlock));
+            }
+        }
+        
+        GetPromptResponse result = new GetPromptResponse(messages);
+        result.setDescription(prompt.getDescription());
+        return result;
+    }
+    
+    private byte[] getS3ContentFromUri(String s3URI) {
+        S3Utilities s3Utilities = s3Client.utilities();
+        S3Uri parsedS3URI = null;
+        try {
+            parsedS3URI = s3Utilities.parseUri(URI.create(s3URI));
+        } catch (Exception e) {
+            throw new BadDataException("Error while parsing S3 URI: " + s3URI);
+        }
+
+        String bucket = parsedS3URI.bucket().orElse(null);
+        String key = parsedS3URI.key().orElse(null);
+
+        if (bucket == null || bucket.isEmpty()) {
+            throw new BadDataException("Missing required 'bucket' in s3URI");
+        }
+        if (key == null || key.isEmpty()) {
+            throw new BadDataException("Missing required 'key' in s3URI");
+        }
+        
+        GetObjectRequest getObjectRequest = GetObjectRequest.builder()
+                .bucket(bucket)
+                .key(key)
+                .build();
+        
+        try (ResponseInputStream<GetObjectResponse> s3Object = s3Client.getObject(getObjectRequest)) {
+            return s3Object.readAllBytes();
+        } catch (Exception e) {
+            throw new BackendException("Failed to read S3 content from: " + s3URI, e);
+        }
+    }
+    
+    private void validateArguments(Prompt prompt, Map<String, String> providedArgs) {
+        if (prompt.getArguments() == null) return;
+        
+        for (PromptArgument arg : prompt.getArguments()) {
+            if (arg.isRequired() && (providedArgs == null || !providedArgs.containsKey(arg.getName()))) {
+                throw new MissingPromptArgumentException(arg.getName());
+            }
+        }
+    }
+    
+    private String encodeToken(String exclusiveStartKey) {
+        PageToken nextPageToken = new PageToken();
+        nextPageToken.putData(PromptsConstants.TOKEN_DATA_LAST, exclusiveStartKey);
+        return tokenCodec.encode(nextPageToken);
+    }
+}
