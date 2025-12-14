@@ -43,6 +43,11 @@ root/
 - Support any type of prompt for maximum flexibility
 - No categorization required for MVP (can be added later)
 
+### Future Enhancement: Icons Support
+- Add `Icon` class with `src`, `mimeType`, `sizes` fields
+- Update `Prompt` class to include `icons` field for UI display
+- Support PNG, JPEG (required) and SVG, WebP (recommended) formats
+
 ## Phase 2: Resources Implementation
 
 ### Resource Providers
