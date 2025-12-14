@@ -12,8 +12,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Maps DynamoDB items to {@link Prompt} domain objects.
+ * Handles conversion of DynamoDB attribute values to core prompt structures.
+ */
 public class PromptMapper {
     
+    /**
+     * Converts a DynamoDB item to a Prompt object.
+     * 
+     * @param item the DynamoDB item map
+     * @return the mapped Prompt
+     */
     public static Prompt fromDynamoDbItem(Map<String, AttributeValue> item) {
         Prompt prompt = new Prompt(item.get(PromptsConstants.DDB_ATTR_NAME).s());
         
@@ -33,6 +43,12 @@ public class PromptMapper {
         return prompt;
     }
     
+    /**
+     * Maps DynamoDB argument list to PromptArgument objects.
+     * 
+     * @param argumentsList the DynamoDB list of arguments
+     * @return list of PromptArgument objects
+     */
     private static List<PromptArgument> mapArguments(List<AttributeValue> argumentsList) {
         List<PromptArgument> arguments = new ArrayList<>();
         
@@ -56,6 +72,12 @@ public class PromptMapper {
         return arguments;
     }
     
+    /**
+     * Maps DynamoDB metadata map to Metadata object.
+     * 
+     * @param metaMap the DynamoDB metadata map
+     * @return Metadata object
+     */
     private static Metadata mapMetadata(Map<String, AttributeValue> metaMap) {
         Metadata metadata = new Metadata();
         

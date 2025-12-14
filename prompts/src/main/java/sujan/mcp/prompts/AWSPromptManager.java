@@ -37,6 +37,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * AWS-backed implementation of {@link PromptManager}.
+ * Stores prompt metadata in DynamoDB and content in S3.
+ */
 public class AWSPromptManager implements PromptManager {
     private final DynamoDbClient dynamoDb;
     private final S3Client s3Client;
@@ -44,6 +48,15 @@ public class AWSPromptManager implements PromptManager {
     private final String bucketName;
     private final PageTokenCodec tokenCodec;
 
+    /**
+     * Constructs a new AWS prompt manager.
+     * 
+     * @param dynamoDb the DynamoDB client for metadata operations
+     * @param s3Client the S3 client for content retrieval
+     * @param tokenCodec the codec for pagination tokens
+     * @param tableName the DynamoDB table name
+     * @param bucketName the S3 bucket name
+     */
     public AWSPromptManager(DynamoDbClient dynamoDb, S3Client s3Client, PageTokenCodec tokenCodec, String tableName, String bucketName) {
         this.dynamoDb = dynamoDb;
         this.s3Client = s3Client;
@@ -78,6 +91,13 @@ public class AWSPromptManager implements PromptManager {
         return result;
     }
     
+    /**
+     * Decodes a pagination cursor to extract the exclusive start key.
+     * 
+     * @param cursor the encoded cursor
+     * @return the exclusive start key
+     * @throws BadTokenException if cursor is invalid
+     */
     private String decodeToken(String cursor) {
         PageToken pageToken = tokenCodec.decode(cursor);
         String exclusiveStartKey = pageToken.getData(PromptsConstants.TOKEN_DATA_LAST);
@@ -154,6 +174,14 @@ public class AWSPromptManager implements PromptManager {
         return result;
     }
     
+    /**
+     * Retrieves content from S3 using the provided URI.
+     * 
+     * @param s3URI the S3 URI
+     * @return the content bytes
+     * @throws BadDataException if URI is malformed or missing required fields
+     * @throws BackendException if S3 read fails
+     */
     private byte[] getS3ContentFromUri(String s3URI) {
         S3Utilities s3Utilities = s3Client.utilities();
         S3Uri parsedS3URI = null;
@@ -185,6 +213,13 @@ public class AWSPromptManager implements PromptManager {
         }
     }
     
+    /**
+     * Validates that all required arguments are provided.
+     * 
+     * @param prompt the prompt with argument definitions
+     * @param providedArgs the provided argument values
+     * @throws MissingPromptArgumentException if a required argument is missing
+     */
     private void validateArguments(Prompt prompt, Map<String, String> providedArgs) {
         if (prompt.getArguments() == null) return;
         
@@ -195,6 +230,12 @@ public class AWSPromptManager implements PromptManager {
         }
     }
     
+    /**
+     * Encodes the exclusive start key into a pagination cursor.
+     * 
+     * @param exclusiveStartKey the key to encode
+     * @return the encoded cursor
+     */
     private String encodeToken(String exclusiveStartKey) {
         PageToken nextPageToken = new PageToken();
         nextPageToken.putData(PromptsConstants.TOKEN_DATA_LAST, exclusiveStartKey);

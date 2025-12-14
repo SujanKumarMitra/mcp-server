@@ -6,8 +6,23 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Map;
 
+/**
+ * Formats and processes prompt content from raw bytes to {@link PromptContentBlock} objects.
+ * Handles template processing for text content and base64 encoding for binary content.
+ */
 public class PromptFormatter {
 
+    /**
+     * Creates a content block from raw content bytes based on content type.
+     * 
+     * @param contentType the type of content (text, image, audio)
+     * @param content the raw content bytes
+     * @param mimeType the MIME type (required for image/audio)
+     * @param arguments the arguments for template processing
+     * @return the appropriate PromptContentBlock implementation
+     * @throws UnsupportedPromptContentTypeException if content type is not recognized
+     * @throws MissingPromptArgumentException if template placeholders are missing arguments
+     */
     public static PromptContentBlock createContentBlock(String contentType, byte[] content, String mimeType, Map<String, String> arguments) {
         switch (contentType) {
             case "text":
@@ -24,6 +39,15 @@ public class PromptFormatter {
         }
     }
 
+    /**
+     * Processes template placeholders in text content.
+     * Replaces {{variableName}} with corresponding argument values.
+     * 
+     * @param template the template text with placeholders
+     * @param arguments the argument values
+     * @return the processed text with substituted values
+     * @throws MissingPromptArgumentException if a placeholder has no corresponding argument
+     */
     private static String processTemplate(String template, Map<String, String> arguments) {
         if (arguments == null) {
             arguments = Map.of();

@@ -11,9 +11,21 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 
+/**
+ * Encodes and decodes pagination tokens to/from opaque strings.
+ * Tokens are versioned, base64-encoded JSON with automatic expiry management.
+ */
 public class PageTokenCodec {
     private static final ObjectMapper objectMapper = new ObjectMapper();
     
+    /**
+     * Encodes a page token into an opaque string.
+     * Automatically sets default expiry if not already set.
+     * 
+     * @param token the token to encode
+     * @return the encoded token string (format: "v1.0:base64data")
+     * @throws BadTokenException if encoding fails
+     */
     @NonNull
     public String encode(@NonNull PageToken token) {
         try {
@@ -34,6 +46,16 @@ public class PageTokenCodec {
         }
     }
     
+    /**
+     * Decodes an opaque token string back into a page token.
+     * Validates version prefix and expiry timestamp.
+     * 
+     * @param encodedToken the encoded token string
+     * @return the decoded page token
+     * @throws UnsupportedTokenVersionException if version prefix is not recognized
+     * @throws TokenExpiredException if the token has expired
+     * @throws BadTokenException if decoding fails
+     */
     @NonNull
     public PageToken decode(@NonNull String encodedToken) {
         try {
@@ -61,6 +83,13 @@ public class PageTokenCodec {
         }
     }
     
+    /**
+     * Creates a page token from the decoded JSON map.
+     * 
+     * @param tokenMap the decoded token structure
+     * @return the reconstructed page token
+     * @throws BadTokenException if expiry value is invalid
+     */
     @SuppressWarnings("unchecked")
     private PageToken createTokenFromMap(Map<String, Object> tokenMap) {
         PageToken token = new PageToken();
