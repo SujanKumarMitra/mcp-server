@@ -1,5 +1,6 @@
 package sujan.mcp.prompts;
 
+import lombok.extern.slf4j.Slf4j;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
@@ -41,32 +42,31 @@ import java.util.Map;
  * AWS-backed implementation of {@link PromptManager}.
  * Stores prompt metadata in DynamoDB and content in S3.
  */
+@Slf4j
 public class AWSPromptManager implements PromptManager {
     private final DynamoDbClient dynamoDb;
     private final S3Client s3Client;
     private final String tableName;
-    private final String bucketName;
     private final PageTokenCodec tokenCodec;
 
     /**
      * Constructs a new AWS prompt manager.
-     * 
-     * @param dynamoDb the DynamoDB client for metadata operations
-     * @param s3Client the S3 client for content retrieval
+     *
+     * @param dynamoDb   the DynamoDB client for metadata operations
+     * @param s3Client   the S3 client for content retrieval
      * @param tokenCodec the codec for pagination tokens
-     * @param tableName the DynamoDB table name
-     * @param bucketName the S3 bucket name
+     * @param tableName  the DynamoDB table name
      */
-    public AWSPromptManager(DynamoDbClient dynamoDb, S3Client s3Client, PageTokenCodec tokenCodec, String tableName, String bucketName) {
+    public AWSPromptManager(DynamoDbClient dynamoDb, S3Client s3Client, PageTokenCodec tokenCodec, String tableName) {
         this.dynamoDb = dynamoDb;
         this.s3Client = s3Client;
         this.tableName = tableName;
-        this.bucketName = bucketName;
         this.tokenCodec = tokenCodec;
     }
 
     @Override
     public ListPromptsResponse listPrompts(ListPromptsRequest request) {
+        log.info("Received {}", request);
         ScanRequest.Builder scanBuilder = ScanRequest.builder().tableName(tableName);
         
         if (request.getCursor() != null) {
@@ -74,20 +74,24 @@ public class AWSPromptManager implements PromptManager {
             scanBuilder.exclusiveStartKey(Map.of(PromptsConstants.DDB_ATTR_NAME, AttributeValue.builder().s(exclusiveStartKey).build()));
         }
 
-        ScanResponse response = dynamoDb.scan(scanBuilder.build());
-        
+        ScanRequest scanRequest = scanBuilder.build();
+        log.info("Running DynamoDB.Scan with {}", scanRequest);
+        ScanResponse scanResponse = dynamoDb.scan(scanBuilder.build());
+        log.info("Received response from DynamoDB.Scan with {}", scanResponse);
+
         List<Prompt> prompts = new ArrayList<>();
-        for (Map<String, AttributeValue> item : response.items()) {
+        for (Map<String, AttributeValue> item : scanResponse.items()) {
             prompts.add(PromptMapper.fromDynamoDbItem(item));
         }
 
         ListPromptsResponse result = new ListPromptsResponse(prompts);
         
-        if (response.lastEvaluatedKey() != null && !response.lastEvaluatedKey().isEmpty()) {
-            String lastEvaluatedKey = response.lastEvaluatedKey().get(PromptsConstants.DDB_ATTR_NAME).s();
+        if (scanResponse.lastEvaluatedKey() != null && !scanResponse.lastEvaluatedKey().isEmpty()) {
+            String lastEvaluatedKey = scanResponse.lastEvaluatedKey().get(PromptsConstants.DDB_ATTR_NAME).s();
             result.setNextCursor(encodeToken(lastEvaluatedKey));
         }
-        
+
+        log.info("Returning {}", result);
         return result;
     }
     
@@ -109,13 +113,16 @@ public class AWSPromptManager implements PromptManager {
     
     @Override
     public GetPromptResponse getPrompt(GetPromptRequest request) {
+        log.info("Received {}", request);
         GetItemRequest getItemRequest = GetItemRequest.builder()
                 .tableName(tableName)
                 .key(Map.of(PromptsConstants.DDB_ATTR_NAME, AttributeValue.builder().s(request.getName()).build()))
                 .build();
 
+        log.info("Running DynamoDB.GetItem with {}", getItemRequest);
         GetItemResponse dynamoDbResponse = dynamoDb.getItem(getItemRequest);
-        
+        log.info("Received response from DynamoDB.GetItem with {}", dynamoDbResponse);
+
         if (!dynamoDbResponse.hasItem()) {
             throw new PromptNotFoundException(request.getName());
         }
@@ -171,6 +178,7 @@ public class AWSPromptManager implements PromptManager {
         
         GetPromptResponse result = new GetPromptResponse(messages);
         result.setDescription(prompt.getDescription());
+        log.info("Returning {}", result);
         return result;
     }
     
@@ -205,8 +213,10 @@ public class AWSPromptManager implements PromptManager {
                 .bucket(bucket)
                 .key(key)
                 .build();
-        
+
+        log.info("Running S3.GetObject with {}", getObjectRequest);
         try (ResponseInputStream<GetObjectResponse> s3Object = s3Client.getObject(getObjectRequest)) {
+            log.info("Received response from S3.GetObject with {}", s3Object);
             return s3Object.readAllBytes();
         } catch (Exception e) {
             throw new BackendException("Failed to read S3 content from: " + s3URI, e);

@@ -1,5 +1,8 @@
 package sujan.mcp.core.pagination;
 
+import lombok.AccessLevel;
+import lombok.Data;
+import lombok.Getter;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import sujan.mcp.core.constants.PaginationConstants;
@@ -13,8 +16,11 @@ import java.util.Map;
  * Represents a pagination token with system fields and implementation-specific data.
  * Tokens are opaque to clients and encoded/decoded by {@link PageTokenCodec}.
  */
+@Data
 public class PageToken {
+    @Getter(AccessLevel.NONE)
     private final Map<String, String> system;
+    @Getter(AccessLevel.NONE)
     private final Map<String, String> data;
     
     /**

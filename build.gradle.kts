@@ -20,4 +20,5 @@ subprojects {
         mavenCentral()
     }
 }
+
 defaultTasks("clean", "build")

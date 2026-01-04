@@ -1,6 +1,7 @@
 package sujan.mcp.prompts;
 
 import sujan.mcp.core.prompt.*;
+import sujan.mcp.prompts.constants.PromptsConstants;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -25,13 +26,13 @@ public class PromptFormatter {
      */
     public static PromptContentBlock createContentBlock(String contentType, byte[] content, String mimeType, Map<String, String> arguments) {
         switch (contentType) {
-            case "text":
+            case PromptsConstants.CONTENT_TYPE_TEXT:
                 String processedText = processTemplate(new String(content, StandardCharsets.UTF_8), arguments);
                 return new TextPromptContent(processedText);
-            case "image":
+            case PromptsConstants.CONTENT_TYPE_IMAGE:
                 String base64Image = Base64.getEncoder().encodeToString(content);
                 return new ImagePromptContent(base64Image, mimeType);
-            case "audio":
+            case PromptsConstants.CONTENT_TYPE_AUDIO:
                 String base64Audio = Base64.getEncoder().encodeToString(content);
                 return new AudioPromptContent(base64Audio, mimeType);
             default:

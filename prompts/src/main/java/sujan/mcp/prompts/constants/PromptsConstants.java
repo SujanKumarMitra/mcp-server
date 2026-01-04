@@ -42,6 +42,14 @@ public final class PromptsConstants {
     /** Message field for S3 URI pointing to content */
     public static final String MESSAGE_FIELD_S3_URI = "s3URI";
     
+    // Content type values
+    /** Content type value for text content */
+    public static final String CONTENT_TYPE_TEXT = "text";
+    /** Content type value for image content */
+    public static final String CONTENT_TYPE_IMAGE = "image";
+    /** Content type value for audio content */
+    public static final String CONTENT_TYPE_AUDIO = "audio";
+    
     private PromptsConstants() {
         // Utility class - prevent instantiation
     }

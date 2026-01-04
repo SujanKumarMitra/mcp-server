@@ -1,7 +1,12 @@
+plugins {
+    `java-library`
+}
+
 dependencies {
-    implementation("io.modelcontextprotocol.sdk:mcp:0.17.0")
-    implementation("org.jspecify:jspecify:1.0.0")
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.16.1")
+    api("io.modelcontextprotocol.sdk:mcp:0.17.0")
+    api("org.jspecify:jspecify:1.0.0")
+    api("com.fasterxml.jackson.core:jackson-databind:2.16.1")
+    api("org.slf4j:slf4j-api:2.0.9")
     
     compileOnly("org.projectlombok:lombok:1.18.42")
     annotationProcessor("org.projectlombok:lombok:1.18.42")

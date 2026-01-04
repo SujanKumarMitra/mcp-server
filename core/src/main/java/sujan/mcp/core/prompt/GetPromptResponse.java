@@ -1,7 +1,7 @@
 package sujan.mcp.core.prompt;
 
 import lombok.Data;
-import lombok.NonNull;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import sujan.mcp.core.metadata.Metadata;
 import sujan.mcp.core.metadata.MetadataAware;

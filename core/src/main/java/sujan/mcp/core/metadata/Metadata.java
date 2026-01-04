@@ -1,15 +1,19 @@
 package sujan.mcp.core.metadata;
 
+import lombok.Data;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Container for custom metadata as key-value pairs.
  * Allows attaching arbitrary metadata to prompts, responses, and content blocks.
  */
+@Data
 public class Metadata {
 
     private final Map<String, MetadataValue> metadataMap;
@@ -37,5 +41,14 @@ public class Metadata {
      */
     public @Nullable MetadataValue get(@NonNull String key) {
         return this.metadataMap.get(key);
+    }
+
+    /**
+     * Returns all keys in this metadata container.
+     * @return set of all metadata keys
+     */
+    @NonNull
+    public Set<String> keys() {
+        return Collections.unmodifiableSet(this.metadataMap.keySet());
     }
 }

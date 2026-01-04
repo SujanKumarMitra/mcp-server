@@ -2,6 +2,7 @@ package sujan.mcp.core.pagination;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
 import sujan.mcp.core.constants.PaginationConstants;
 
@@ -15,6 +16,7 @@ import java.util.Map;
  * Encodes and decodes pagination tokens to/from opaque strings.
  * Tokens are versioned, base64-encoded JSON with automatic expiry management.
  */
+@Slf4j
 public class PageTokenCodec {
     private static final ObjectMapper objectMapper = new ObjectMapper();
     
@@ -59,6 +61,7 @@ public class PageTokenCodec {
     @NonNull
     public PageToken decode(@NonNull String encodedToken) {
         try {
+            log.info("Decoding token: {}", encodedToken);
             if (!encodedToken.startsWith(PaginationConstants.VERSION_PREFIX)) {
                 throw new UnsupportedTokenVersionException("unknown");
             }
@@ -74,7 +77,8 @@ public class PageTokenCodec {
             if (token.isExpired()) {
                 throw new TokenExpiredException("Token expired at " + token.getExpiryAt());
             }
-            
+
+            log.info("Decoded token: {}", token);
             return token;
         } catch (TokenExpiredException | UnsupportedTokenVersionException e) {
             throw e;
@@ -92,6 +96,7 @@ public class PageTokenCodec {
      */
     @SuppressWarnings("unchecked")
     private PageToken createTokenFromMap(Map<String, Object> tokenMap) {
+        log.info("Creating new token: {}", tokenMap);
         PageToken token = new PageToken();
         
         Map<String, String> systemFields = (Map<String, String>) tokenMap.get(PaginationConstants.SYSTEM_KEY);
@@ -107,7 +112,8 @@ public class PageTokenCodec {
         if (dataFields != null) {
             dataFields.forEach(token::putData);
         }
-        
+
+        log.info("Created new token: {}", token);
         return token;
     }
 }

@@ -49,7 +49,7 @@ class AWSPromptManagerTest {
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
-        awsPromptManager = new AWSPromptManager(dynamoDb, s3Client, tokenCodec, "test-table", "test-bucket");
+        awsPromptManager = new AWSPromptManager(dynamoDb, s3Client, tokenCodec, "test-table");
     }
 
     @Test
