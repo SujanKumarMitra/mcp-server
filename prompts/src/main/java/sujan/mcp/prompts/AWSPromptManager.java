@@ -216,7 +216,7 @@ public class AWSPromptManager implements PromptManager {
 
         log.info("Running S3.GetObject with {}", getObjectRequest);
         try (ResponseInputStream<GetObjectResponse> s3Object = s3Client.getObject(getObjectRequest)) {
-            log.info("Received response from S3.GetObject with {}", s3Object);
+            log.info("Received response from S3.GetObject with {}", s3Object.response());
             return s3Object.readAllBytes();
         } catch (Exception e) {
             throw new BackendException("Failed to read S3 content from: " + s3URI, e);

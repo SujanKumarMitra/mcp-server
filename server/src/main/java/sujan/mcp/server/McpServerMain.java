@@ -15,8 +15,13 @@ import sujan.mcp.core.prompt.ListPromptsRequest;
 import sujan.mcp.core.prompt.ListPromptsResponse;
 import sujan.mcp.core.prompt.Prompt;
 import sujan.mcp.core.prompt.PromptManager;
+import sujan.mcp.core.resource.ListResourcesRequest;
+import sujan.mcp.core.resource.ListResourcesResponse;
+import sujan.mcp.core.resource.Resource;
+import sujan.mcp.core.resource.ResourceManager;
 import sujan.mcp.server.adapter.ExceptionAdapter;
 import sujan.mcp.server.adapter.PromptAdapter;
+import sujan.mcp.server.adapter.ResourceAdapter;
 import sujan.mcp.server.guice.McpServerModule;
 
 import java.io.File;
@@ -68,6 +73,7 @@ public class McpServerMain {
             Injector injector = Guice.createInjector(new McpServerModule(config));
             McpSyncServer server = createServer(config);
             registerPrompts(server, injector.getInstance(PromptManager.class));
+            registerResources(server, injector.getInstance(ResourceManager.class));
             awaitShutdown(server);
         } catch (Exception e) {
             stderr.println("Failed to start server: " + e.getMessage());
@@ -139,7 +145,11 @@ public class McpServerMain {
 
         return McpServer.sync(transportProvider)
                 .serverInfo(config.getServerName(), getVersion())
-                .capabilities(McpSchema.ServerCapabilities.builder().prompts(true).build())
+                .capabilities(McpSchema.ServerCapabilities.builder()
+                        .prompts(true)
+                        .resources(true, true)
+                        .build()
+                )
                 .build();
     }
 
@@ -157,6 +167,30 @@ public class McpServerMain {
                             try {
                                 return PromptAdapter.toMcpGetPromptResult(
                                         promptManager.getPrompt(PromptAdapter.toGetPromptRequest(req)));
+                            } catch (Exception e) {
+                                throw ExceptionAdapter.toMcpError(e);
+                            }
+                        }
+                ));
+            }
+            cursor = response.getNextCursor();
+        } while (cursor != null);
+    }
+
+    private void registerResources(McpSyncServer server, ResourceManager resourceManager) throws Exception {
+        String cursor = null;
+        do {
+            ListResourcesRequest request = new ListResourcesRequest();
+            request.setCursor(cursor);
+            ListResourcesResponse response = resourceManager.listResources(request);
+
+            for (Resource resource : response.getResources()) {
+                server.addResource(new McpServerFeatures.SyncResourceSpecification(
+                        ResourceAdapter.toMcpResource(resource),
+                        (ex, req) -> {
+                            try {
+                                return ResourceAdapter.toMcpReadResourceResult(
+                                        resourceManager.readResource(ResourceAdapter.toReadResourceRequest(req)));
                             } catch (Exception e) {
                                 throw ExceptionAdapter.toMcpError(e);
                             }

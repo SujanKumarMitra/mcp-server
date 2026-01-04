@@ -1,5 +1,6 @@
 package sujan.mcp.core.prompt;
 
+import lombok.ToString;
 import org.jspecify.annotations.NonNull;
 import sujan.mcp.core.constants.PromptConstants;
 
@@ -7,6 +8,7 @@ import sujan.mcp.core.constants.PromptConstants;
  * Audio content block with base64-encoded data.
  * Supports standard audio MIME types (e.g., audio/mpeg, audio/wav).
  */
+@ToString(callSuper = true)
 public class AudioPromptContent extends PromptContentBlock {
     /**
      * Constructs a new audio content block.

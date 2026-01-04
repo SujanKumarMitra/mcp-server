@@ -9,6 +9,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 import sujan.mcp.core.pagination.PageTokenCodec;
 import sujan.mcp.core.prompt.PromptManager;
 import sujan.mcp.prompts.AWSPromptManager;
+import sujan.mcp.server.McpServerConfig;
 
 public class PromptModule extends AbstractModule {
 
@@ -17,8 +18,8 @@ public class PromptModule extends AbstractModule {
     PromptManager providePromptManager(DynamoDbClient dynamoDbClient,
                                        S3Client s3Client,
                                        PageTokenCodec pageTokenCodec,
-                                       @Named(BindingConstants.PROMPTS_TABLE_NAME) String tableName) {
+                                       McpServerConfig mcpServerConfig) {
 
-        return new AWSPromptManager(dynamoDbClient, s3Client, pageTokenCodec, tableName);
+        return new AWSPromptManager(dynamoDbClient, s3Client, pageTokenCodec, mcpServerConfig.getPromptsTableName());
     }
 }

@@ -1,11 +1,13 @@
 package sujan.mcp.core.prompt;
 
+import lombok.ToString;
 import org.jspecify.annotations.NonNull;
 import sujan.mcp.core.constants.PromptConstants;
 
 /**
  * Text content block for prompt messages.
  */
+@ToString(callSuper = true)
 public class TextPromptContent extends PromptContentBlock {
     /**
      * Constructs a new text content block.

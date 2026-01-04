@@ -2,10 +2,8 @@ package sujan.mcp.core.prompt;
 
 import lombok.AccessLevel;
 import lombok.Data;
-import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
-import lombok.ToString;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import sujan.mcp.core.metadata.Metadata;
@@ -32,8 +30,6 @@ public abstract class PromptContentBlock implements MetadataAware {
     /** Internal storage for type-specific attributes (excluded from equals/hashCode/toString) */
     @Getter(value = AccessLevel.NONE)
     @Setter(value = AccessLevel.NONE)
-    @EqualsAndHashCode.Exclude
-    @ToString.Exclude
     private Map<String, String> attributes = new HashMap<>();
 
     /**

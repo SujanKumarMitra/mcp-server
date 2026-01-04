@@ -1,5 +1,6 @@
 package sujan.mcp.core.prompt;
 
+import lombok.ToString;
 import org.jspecify.annotations.NonNull;
 import sujan.mcp.core.constants.PromptConstants;
 
@@ -7,6 +8,7 @@ import sujan.mcp.core.constants.PromptConstants;
  * Embedded binary resource content block.
  * Contains both the base64-encoded blob data and the resource URI it represents.
  */
+@ToString(callSuper = true)
 public class EmbeddedBlobResourceContent extends EmbeddedResourcePromptContent {
     /**
      * Constructs a new embedded blob resource content block.

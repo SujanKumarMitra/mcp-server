@@ -1,5 +1,6 @@
 package sujan.mcp.core.prompt;
 
+import lombok.ToString;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import sujan.mcp.core.constants.PromptConstants;
@@ -8,6 +9,7 @@ import sujan.mcp.core.constants.PromptConstants;
  * Abstract base class for embedded resource content blocks.
  * Embedded resources include both the resource URI and the actual content data.
  */
+@ToString(callSuper = true)
 public abstract class EmbeddedResourcePromptContent extends PromptContentBlock {
     /**
      * Constructs a new embedded resource content block.

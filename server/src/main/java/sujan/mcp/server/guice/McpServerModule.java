@@ -17,5 +17,6 @@ public class McpServerModule extends AbstractModule {
         install(new AWSModule());
         install(new PaginationModule());
         install(new PromptModule());
+        install(new ResourceModule());
     }
 }

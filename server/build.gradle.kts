@@ -5,6 +5,7 @@ plugins {
 
 dependencies {
     implementation(project(":prompts"))
+    implementation(project(":resources"))
 
     implementation("com.google.inject:guice:7.0.0")
     implementation("org.apache.logging.log4j:log4j-core:2.22.0")

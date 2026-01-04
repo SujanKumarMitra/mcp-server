@@ -18,9 +18,6 @@ class BinderModuleTest {
 
         Injector injector = Guice.createInjector(new BinderModule(config));
 
-        String tableName = injector.getInstance(
-                Key.get(String.class, Names.named(BindingConstants.PROMPTS_TABLE_NAME)));
-
-        assertEquals("test-prompts-table", tableName);
+        assertEquals(config, injector.getInstance(Key.get(McpServerConfig.class)));
     }
 }
